@@ -1,6 +1,6 @@
 # Code Quality Principles
 
-Distilled from twelve recorded code review and refactor sessions.
+Distilled from twelve recorded code review and refactor sessions; principle 9 added 2026-11-01 from four further sessions (mosaic monorepo migration and control-panel editing, paint-1000-windows docs scaffold and shell-grid — labeled below as mosaic__05, mosaic__06, paint__00, paint__01).
 
 ## The interface-cleanliness hypothesis
 
@@ -180,3 +180,35 @@ Two refinements carry into every principle below:
 > "They are interwined a lot. Can we Have tools resolution related in one file. and cli starting logic in one file?"
 >
 > — mosaic__00
+
+## 9. The import graph is the layering ledger
+
+**Statement.** The import graph states, in the one form the machine can check, who serves whom: dependencies run one way, from layers that orchestrate toward the layers that serve them, and the graph stays acyclic. A library's contents are exactly what its declared consumers import — machinery its consumers never run (a CLI, filesystem access, HTTP, fetch) belongs to the host layer that runs it; a module that changes layers re-tasks, importing like its new layer and never carrying the old layer's machinery in. Consumers with different needs get different interfaces over one domain, each its own module and package export — "what the tool author imports" and "what the host imports" are separate surfaces, not one module with everything exported. An apparent backedge — a low layer that seems to need something above it — is removed by inverting the dependency (self-registration, discovery through a table the upper layer populates), and until then it stays an explicit, documented debt; a backedge tolerated silently, or a layering rule doc left behind when new edges land, is the defect. Principle 4 says where an element lives; this principle says whom it may depend on and who may depend on it.
+
+**Why it matters.** Import direction is the only part of an architecture the toolchain enforces, so every other ledger — placement, ownership, seams — is auditable through it. A cycle makes ownership undecidable: changes propagate in both directions, no reader can say which layer serves which, and the layering ceases to constrain anything.
+
+**Review check.** For each changed module, resolve its importers and its imports across the whole tree. Flag: a cycle or backedge (a module importing something that depends on it); library or engine code importing host machinery — fs, network, React in a contract package; a package shipping what no declared consumer imports; one module serving two consumers whose needs have diverged, where the split should be two exports; and any import-structure rule, AGENTS.md section, or architecture chapter that no longer matches the graph after new edges landed — a stale layering doc is a false statement about every module it covers.
+
+**Session evidence.**
+
+> "And your @src/components/TuningControls.tsx import from demo folder, which is not acceptable. folder strucutre wise, can we try: - content - chapters - index.mdx - componnts.tsx .astro .ts. - core - pen - ... - window-shell - ... - for all stuff is part of drawing the window, excluding wire. - no more demo folder."
+>
+> — paint__00
+
+> "- @src/wire/ is for what? Why need a seperate module for this? if just pen, why not put it next to the-pen.mdx?"
+>
+> — paint__00
+
+> "yes all right. plus add a new chapter about the code layering. code wise, make a plan before you implement"
+>
+> — paint__01
+
+The landed wording of that layering plan (AGENTS.md, paint-1000-windows): "chapters sit on top of the engine folders (core/, pen/, motion/, styling/); within the engine, calls only go toward leaf modules — core uses pen/, motion/, styling/, and pen/ and motion/ use core's randomness/ — never a cycle, never a chapter reached from below. Site UI (components/) never imports from the engine". The rule was amended twice in paint__01 as new edges appeared (pen → core/randomness), ending at: chapters → engine, engine → named leaves only, site UI → nothing below.
+
+The components→chapters backedge first landed as documented debt in paint__00 ("the one unavoidable backedge since mdx imports are server-side only"), then paint__01 eliminated it: demo self-registration via `import.meta.glob` + `registerDemo(kind, painter)`, so chapters register into the client bundle without components importing them.
+
+> "I think @apps/cli/src/loaded-tool.ts, can move to contract lib. / And question, why we need panel-strucutre.ts? Its duplicated the type definition in contract?"
+>
+> — mosaic__05
+
+Landed state verified in mosaic__05 and mosaic__06: "Import direction is otherwise clean DAG: tool→control, validate→control, loaded-tool→{tool,validate,control}"; "libs/contract/src/* imports only zod/seedrandom; no React, no node HTTP, no app imports anywhere... filesystem writes (manifest-write.ts), HTTP (tools-root-plugin.ts), and fetch (manifest-save.ts) all live in the app. Dependency direction is correct throughout." The four contract modules are split by consumer and exported separately (`mosaic/tool` for tool authors, `mosaic/tool-loading` for the host), keeping every edge in the DAG one-directional.
